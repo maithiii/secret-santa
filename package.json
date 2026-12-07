@@ -1,16 +1,9 @@
 {
-  "name": "secret-santa-dalat-2026",
-  "version": "1.0.0",
+  "name": "cozy-secret-santa-2026",
   "private": true,
-  "scripts": {"dev":"next dev","build":"next build","start":"next start","lint":"next lint"},
-  "dependencies": {
-    "@supabase/supabase-js":"^2.49.1",
-    "bcryptjs":"^2.4.3",
-    "jose":"^5.9.6",
-    "next":"^14.2.24",
-    "react":"^18.3.1",
-    "react-dom":"^18.3.1",
-    "zod":"^3.24.2"
-  },
-  "devDependencies": {"@types/bcryptjs":"^2.4.6","@types/node":"^22.13.4","@types/react":"^18.3.18","@types/react-dom":"^18.3.5","typescript":"^5.7.3","tailwindcss":"^3.4.17","postcss":"^8.5.3","autoprefixer":"^10.4.20"}
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {"dev":"vite --host 0.0.0.0","build":"tsc -b && vite build","preview":"vite preview --host 0.0.0.0"},
+  "dependencies": {"@supabase/supabase-js":"^2.49.1","lucide-react":"^0.468.0","react":"^18.3.1","react-dom":"^18.3.1"},
+  "devDependencies": {"@types/react":"^18.3.18","@types/react-dom":"^18.3.5","@vitejs/plugin-react":"^4.3.4","typescript":"~5.6.2","vite":"^6.0.7"}
 }
