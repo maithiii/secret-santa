@@ -3,9 +3,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { Snowflake, Music2, Gift, CalendarDays, MapPin, Users, Mail, Heart, Clock3, Plus, ArrowRight, Send, Lock, Sparkles, LogOut, ChevronLeft, Volume2 } from "lucide-react";
 
+type Registration = { display_name: string; wishlist: string[]; message_to_santa: string | null };
+
 type Props = {
   user: { id: string; email: string } | null;
-  profile: { display_name: string; wishlist: string[]; message_to_santa: string | null } | null;
+  profile: Registration | null;
   matched: boolean;
   supabaseConfigured: boolean;
   event: { date: string; location: string; budget: string; description: string; target: number; deadline: string; chatClose: string };
@@ -30,6 +32,9 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
   const [note, setNote] = useState(profile?.message_to_santa || "");
   const [gift, setGift] = useState<GiftDetails | null>(null);
   const [giftRevealed, setGiftRevealed] = useState(false);
+  const [revealedGift, setRevealedGift] = useState<GiftDetails | null>(null);
+  const [giftError, setGiftError] = useState(false);
+  const [registrationSaved, setRegistrationSaved] = useState(false);
   const [lettersByChat, setLettersByChat] = useState<Record<string, Letter[]>>({});
   const [chatError, setChatError] = useState<{ id: string; message: string } | null>(null);
   const [draft, setDraft] = useState("");
@@ -62,7 +67,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
         if (!response.ok) throw new Error("Progress unavailable");
         const data = await response.json();
         if (active) {
-          setProgress(data);
+          setProgress(previous => ({ ...data, matched: previous.matched || data.matched }));
           setProgressStatus("ready");
         }
       } catch {
@@ -81,12 +86,24 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
   useEffect(() => {
     if (!registered || !eventMatched) return;
     let active = true;
-    fetch("/api/assignment")
-      .then(response => response.ok ? response.json() : null)
-      .then(data => { if (active && data) setGift(data); })
-      .catch(() => {});
+    const revealing = view === "space" && giftRevealed;
+    fetch("/api/assignment", { cache: "no-store" })
+      .then(response => {
+        if (!response.ok) throw new Error("Assignment unavailable");
+        return response.json();
+      })
+      .then((data: GiftDetails) => {
+        if (!active) return;
+        setGift(data);
+        if (revealing) setRevealedGift(data);
+      })
+      .catch(() => {
+        if (!active || !revealing) return;
+        setGiftError(true);
+        setGiftRevealed(false);
+      });
     return () => { active = false; };
-  }, [registered, eventMatched]);
+  }, [registered, eventMatched, view, giftRevealed]);
 
   const chatClosed = Date.now() > new Date(event.chatClose).getTime();
 
@@ -104,8 +121,25 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
       return;
     }
     setError("");
+    setRegistrationSaved(false);
+    if (view === "space" && next !== "space") {
+      setGiftRevealed(false);
+      setRevealedGift(null);
+      setGiftError(false);
+    }
     setView(next);
     window.scrollTo({ top: 0 });
+  }
+
+  function editRegistration() {
+    if (!savedProfile) return;
+    setName(savedProfile.display_name);
+    setWishlist(Array.from(
+      { length: Math.max(3, savedProfile.wishlist.length) },
+      (_, index) => savedProfile.wishlist[index] ?? "",
+    ));
+    setNote(savedProfile.message_to_santa ?? "");
+    navigate("register");
   }
 
   async function signIn() {
@@ -126,6 +160,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
 
   async function submitRegistration(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setError("");
     const wishes = wishlist.map(wish => wish.trim()).filter(Boolean);
     setBusy(true);
@@ -137,7 +172,9 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not save your registration.");
-      setSavedProfile({ display_name: name.trim(), wishlist: wishes, message_to_santa: note.trim() || null });
+      setSavedProfile(data.profile);
+      if (data.matched) setProgress(previous => ({ ...previous, matched: true }));
+      setRegistrationSaved(true);
       setView("success");
       window.scrollTo({ top: 0 });
     } catch (error) {
@@ -231,7 +268,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
         </button>
         <nav className="navigation" aria-label="Main navigation">
           <button className={view === "home" ? "nav-active" : ""} onClick={() => navigate("home")}>Home</button>
-          <button className={["login", "register", "success"].includes(view) ? "nav-active" : ""} onClick={() => navigate(user ? (savedProfile ? (matchingUnlocked ? "space" : "success") : "register") : "login")}>My Registration</button>
+          <button className={["login", "register", "success"].includes(view) ? "nav-active" : ""} onClick={() => navigate(user ? (registered ? "success" : "register") : "login")}>My Registration</button>
           {registered && <>
             <button className={view === "space" || view === "success" ? "nav-active" : ""} onClick={() => navigate(matchingUnlocked ? "space" : "success")}>My Space</button>
             {eventMatched && gift && <><button className={view === "baby" ? "nav-active" : ""} onClick={() => openChat("baby")}>My Great Baby</button><button className={view === "santa" ? "nav-active" : ""} onClick={() => openChat("santa")}>My Secret Santa</button></>}
@@ -325,18 +362,23 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
         {view === "register" && <section className="screen registration-screen">
           <div className="center-screen">
             <div className="seal"><Mail/></div><div className="eyebrow">A LITTLE NOTE FROM YOU</div>
-            <h1>Write your Christmas wish list</h1>
+            <h1>{registered ? "Edit your Christmas wish list" : "Write your Christmas wish list"}</h1>
             <p className="lead">Help your Secret Santa find a little surprise you’ll love.</p>
           </div>
           {user && <p className="signed-in-note">Signed in as {user.email}</p>}
           <form onSubmit={submitRegistration}>
             <div className="form-field">
               <label htmlFor="display-name">Display name <span>Required</span></label>
-              <input id="display-name" required maxLength={60} autoComplete="nickname" value={name} onChange={e => setName(e.target.value)} placeholder="Your name or nickname"/>
+              <input id="display-name" required maxLength={60} autoComplete="nickname"
+                readOnly={registered && eventMatched}
+                aria-describedby={registered && eventMatched ? "locked-name-help" : undefined}
+                value={registered && eventMatched && savedProfile ? savedProfile.display_name : name}
+                onChange={e => setName(e.target.value)} placeholder="Your name or nickname"/>
+              {registered && eventMatched && <small id="locked-name-help" className="field-hint">Your display name is locked after matching.</small>}
             </div>
             <fieldset className="form-field wishlist-field">
               <legend>My little wishes <span>Optional</span></legend>
-              <p id="wishlist-help">Add up to five wishes for your Secret Santa.</p>
+              <p id="wishlist-help" className="field-hint">Add up to five wishes for your Secret Santa.</p>
               <div className="wish-fields">
                 {wishlist.map((wish, index) => <div className="wish-row" key={index}>
                   <label htmlFor={`wish-${index}`}><span aria-hidden="true">{index + 1}</span><span className="visually-hidden">Wish {index + 1}</span></label>
@@ -350,18 +392,28 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
             </fieldset>
             <div className="form-field">
               <label htmlFor="santa-note">A little note to your Secret Santa <span>Optional</span></label>
-              <textarea id="santa-note" value={note} onChange={e => setNote(e.target.value)} maxLength={1000} placeholder="Dear Santa…"/>
+              <textarea id="santa-note" value={note} onChange={e => setNote(e.target.value)} maxLength={1000} placeholder="Dear Santa, tell me why one-sided love has to make us cry?"/>
               <div className="char-count">{note.length} / 1,000 characters</div>
             </div>
             {error && <p role="alert" className="error-message">{error}</p>}
-            <button className="primary-button full-button" disabled={busy}>{busy ? "Saving your little note…" : "Join the circle"} <ArrowRight size={16}/></button>
+            <button className="primary-button full-button" disabled={busy}>{busy ? "Saving…" : registered ? "Save changes" : "Join the circle"} <ArrowRight size={16}/></button>
+            {registered && <button className="text-button centered-button" type="button" onClick={() => navigate("success")} disabled={busy}>Cancel</button>}
           </form>
         </section>}
 
-        {view === "success" && <section className="screen center-screen progress-screen">
+        {view === "success" && savedProfile && <section className="screen center-screen progress-screen">
           <div className="seal"><Sparkles/></div><div className="eyebrow">A LITTLE CHRISTMAS PROMISE</div>
           <h1>You’re on the list!</h1>
-          <p className="lead">We’ve saved your wishes. The circle is getting closer.</p>
+          <p className="lead" role="status">{registrationSaved ? "Your Christmas wish list has been saved." : "Here’s the Christmas wish list you sent."}</p>
+          <dl className="registration-summary" aria-label="Your submitted Christmas wish list">
+            <dt>Display name</dt>
+            <dd>{savedProfile.display_name}</dd>
+            <dt>My little wishes</dt>
+            <dd>{savedProfile.wishlist.length ? <ol>{savedProfile.wishlist.map((wish, index) => <li key={index}>{wish}</li>)}</ol> : "No wishes added."}</dd>
+            <dt>A little note to your Secret Santa</dt>
+            <dd>{savedProfile.message_to_santa || "No note added."}</dd>
+          </dl>
+          <button type="button" className="primary-button full-button edit-registration" onClick={editRegistration}>Edit wish list</button>
           <div className="progress-card">
             <div className="progress-label"><b>The Christmas circle</b><span>{progressStatus === "ready" ? `${progress.registered}/${progress.target} registered` : progressStatus === "loading" ? "Checking…" : "Count unavailable"}</span></div>
             {progressStatus === "ready" && <progress aria-label="Registrations" value={progress.registered} max={progress.target}/>}
@@ -374,20 +426,24 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
           <h1>Merry Christmas, {savedProfile?.display_name || "friend"}!</h1>
           <p className="lead">A little surprise from your old friends, wrapped with love.</p>
           <div className="gift-card">
-            {eventMatched && gift && giftRevealed ? <>
+            {eventMatched && revealedGift ? <>
               <div className="eyebrow">YOUR GIFT IS FOR</div>
-              <h2 className="recipient-name">{gift.recipientName}</h2>
+              <h2 className="recipient-name">{revealedGift.recipientName}</h2>
               <div className="gift-divider" aria-hidden="true">✧</div>
               <div className="gift-details">
                 <h3>Their little wishlist</h3>
-                {gift.wishlist?.length ? <ul>{gift.wishlist.map((wish, index) => <li key={index}>{wish}</li>)}</ul> : <p>They haven’t shared a wishlist. A little surprise is welcome.</p>}
-                {gift.note && <><h3>A note for you</h3><p>{gift.note}</p></>}
+                {revealedGift.wishlist?.length ? <ul>{revealedGift.wishlist.map((wish, index) => <li key={index}>{wish}</li>)}</ul> : <p>They haven’t shared a wishlist. A little surprise is welcome.</p>}
+                {revealedGift.note && <><h3>A note for you</h3><p>{revealedGift.note}</p></>}
               </div>
             </> : <>
               <Gift className="wrapped-gift" size={48} aria-hidden="true"/>
               <h2>{eventMatched && gift ? "Your Christmas surprise is ready!" : "Your match is wrapped and waiting."}</h2>
               <p>{eventMatched && gift ? "Open your Secret Santa card to see who you’ll surprise." : "Your surprise will appear here once the draw is complete."}</p>
-              {eventMatched && gift && <button className="primary-button reveal-button" onClick={() => setGiftRevealed(true)}>Reveal my Secret Santa card <ArrowRight size={16}/></button>}
+              {eventMatched && gift && <button className="primary-button reveal-button" disabled={giftRevealed && !giftError} onClick={() => {
+                setGiftError(false);
+                setGiftRevealed(true);
+              }}>{giftRevealed && !giftError ? "Opening…" : "Reveal my Secret Santa card"} <ArrowRight size={16}/></button>}
+              {giftError && <p role="alert">Couldn’t open your card. Please try again.</p>}
             </>}
           </div>
           <p className="budget-line"><Gift size={15}/> Keep gifts at or under <b>{event.budget}</b></p>

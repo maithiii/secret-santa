@@ -285,3 +285,29 @@ button:disabled { cursor: not-allowed; opacity: .58; }
 @media (prefers-reduced-motion: reduce) {
   .snow-layer { display: none; }
 }
+
+.registration-screen ::placeholder,
+.registration-screen .field-hint { font-style: italic; }
+
+.registration-screen small.field-hint {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+}
+
+.registration-screen input[readonly] { color: var(--muted); }
+
+.registration-summary {
+  margin: 0 0 14px;
+  padding: 16px;
+  text-align: left;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.registration-summary dt { font-weight: 700; color: var(--gold); }
+.registration-summary dd { margin: 2px 0 12px; white-space: pre-wrap; }
+.registration-summary dd:last-child { margin-bottom: 0; }
+.registration-summary ol { margin: 0; padding-inline-start: 22px; }
+.edit-registration { margin-bottom: 16px; }
