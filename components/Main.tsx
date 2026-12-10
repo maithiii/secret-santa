@@ -36,10 +36,9 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [snowOn, setSnowOn] = useState(true);
-  const [musicName, setMusicName] = useState("");
   const [musicPlaying, setMusicPlaying] = useState(false);
-  const [audioUrl, setAudioUrl] = useState("");
-  const [audioStatus, setAudioStatus] = useState("");
+  const [audioError, setAudioError] = useState(false);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const [snowReady, setSnowReady] = useState(false);
   const [progress, setProgress] = useState<Progress>({ registered: 0, target: event.target });
   const [progressStatus, setProgressStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -202,42 +201,23 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
     });
   }
 
-  function chooseMusic(file?: File) {
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    setAudioUrl(url);
-    setMusicName(file.name);
-    setMusicPlaying(false);
-    setAudioStatus("Music selected. Press the music icon again to play.");
-  }
-
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  useEffect(() => {
-    if (!audioUrl || !audioRef.current) return;
-    audioRef.current.src = audioUrl;
-    audioRef.current.loop = true;
-    return () => URL.revokeObjectURL(audioUrl);
-  }, [audioUrl]);
-
   async function toggleMusic() {
-    const audioElement = audioRef.current;
-    if (!audioElement) return;
-    if (!audioUrl) {
-      document.getElementById("music-file-input")?.click();
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    if (!audio.paused) {
+      audio.pause();
       return;
     }
-    if (audioElement.paused) {
-      try {
-        await audioElement.play();
-        setMusicPlaying(true);
-        setAudioStatus(`Now playing: ${musicName}`);
-      } catch {
-        setAudioStatus("Your browser could not play this file. Please select another audio file.");
+
+    setAudioError(false);
+    if (audio.error) audio.load();
+    try {
+      await audio.play();
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setAudioError(true);
       }
-    } else {
-      audioElement.pause();
-      setMusicPlaying(false);
-      setAudioStatus("Music paused.");
     }
   }
 
@@ -259,14 +239,36 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
         </nav>
         <div className="site-controls">
           <button className={`icon-control ${snowOn ? "control-active" : ""}`} onClick={toggleSnow} aria-label={snowOn ? "Turn snowfall off" : "Turn snowfall on"} aria-pressed={snowOn} title={snowOn ? "Turn snowfall off" : "Turn snowfall on"}><Snowflake size={20}/></button>
-          <button className={`icon-control ${musicPlaying ? "control-active" : ""}`} onClick={toggleMusic} aria-label={musicPlaying ? "Pause music" : "Add or play music"} aria-pressed={musicPlaying} title={musicPlaying ? "Pause music" : "Add or play music"}><Music2 size={20}/></button>
-          <input id="music-file-input" hidden type="file" accept="audio/*" onChange={e => chooseMusic(e.target.files?.[0])}/>
-          <audio ref={audioRef} />
+          <button
+            type="button"
+            className={`icon-control ${musicPlaying ? "control-active" : ""}`}
+            onClick={toggleMusic}
+            aria-label="Background music"
+            aria-pressed={musicPlaying}
+            title={musicPlaying ? "Pause music" : "Play music"}
+          >
+            <Music2 size={20} aria-hidden="true"/>
+          </button>
+          <audio
+            ref={audioRef}
+            src="/audio/hk15-christmas.mp3"
+            preload="none"
+            loop
+            onPlay={() => setMusicPlaying(true)}
+            onPause={() => setMusicPlaying(false)}
+            onError={() => {
+              setMusicPlaying(false);
+              setAudioError(true);
+            }}
+          />
           {user && <button className="icon-control signout" onClick={signOut} title="Sign out" aria-label="Sign out"><LogOut size={17}/></button>}
         </div>
       </header>
 
-      {audioStatus && <div className="audio-toast" role="status"><Volume2 size={14}/>{audioStatus}<button onClick={() => setAudioStatus("")} aria-label="Dismiss">×</button></div>}
+      {audioError && <div className="audio-toast" role="status">
+        <Volume2 size={14} aria-hidden="true"/> Couldn’t play the music. Press the music button to try again.
+        <button onClick={() => setAudioError(false)} aria-label="Dismiss">×</button>
+      </div>}
 
       <main className={`main-content ${view === "home" ? "home-content" : "inner-content"}`}>
         {view === "home" && <section className="home-view">

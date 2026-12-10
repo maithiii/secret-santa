@@ -41,7 +41,7 @@ You can view the Home page and responsive layout without Supabase credentials. G
 - My Great Baby is the outgoing assignment chat; My Secret Santa is the incoming assignment chat.
 - Assignment details and chat history are retrieved through authenticated server API/RPC calls.
 - Chat is read-only after the event close time in the UI; server-side database rules must also be verified before production.
-- Snow preference is stored in localStorage. The music button lets the user select an audio file from their device; no music track is bundled.
+- Snow preference is stored in localStorage. The music button plays or pauses the bundled Matthew Ifield Christmas track. Music starts off when the page loads.
 - `demo/index.html` and `public/demo.html` are standalone prototype references only. The integrated Next.js application is the root route `/`.
 
 ## Vercel deployment
