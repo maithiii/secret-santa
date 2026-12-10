@@ -225,12 +225,13 @@ button:disabled { cursor: not-allowed; opacity: .58; }
   background: var(--wine-dark); color: #f7e9dd; font-size: 13px; min-height: 45px;
 }
 .chat-deadline svg, .privacy-note svg, .chat-closed svg { flex-shrink: 0; color: var(--gold); }
-.chat-messages { min-height: 224px; max-height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 13px; }
+.chat-messages { height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 13px; }
+.chat-messages:focus-visible { outline-offset: -3px; }
 .empty-chat { margin: auto; text-align: center; color: var(--muted); }
 .empty-chat svg { color: var(--gold); }
 .empty-chat h3 { font: 600 20px var(--serif); margin: 6px 0 4px; color: var(--cream); }
 .empty-chat p { font-size: 13px; margin: 0; }
-.message-bubble { align-self: flex-start; max-width: 85%; padding: 10px 13px; background: #244137; border-radius: 7px; color: var(--cream); font-size: 14px; white-space: pre-wrap; }
+.message-bubble { flex-shrink: 0; align-self: flex-start; max-width: 85%; padding: 10px 13px; background: #244137; border-radius: 7px; color: var(--cream); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-bubble.mine { align-self: flex-end; background: var(--wine-dark); }
 .message-bubble time { display: block; color: var(--gold); font-size: 11px; margin-top: 4px; }
 .message-composer { display: flex; gap: 6px; margin-top: 9px; }
@@ -272,7 +273,7 @@ button:disabled { cursor: not-allowed; opacity: .58; }
   .fact strong { font-size: 15px; }
   .steps-grid { grid-template-columns: minmax(0, 1fr); margin-bottom: 36px; }
   .screen { padding-inline: 16px; }
-  .chat-messages { min-height: 190px; padding: 10px; }
+  .chat-messages { padding: 10px; }
   .site-footer { text-align: center; }
 }
 

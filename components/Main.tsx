@@ -458,7 +458,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
           </div>
           <div className="chat-panel">
             <div className="chat-deadline"><Clock3 size={16}/> Chat closes at the end of December 19, 2026 (Đà Lạt time).</div>
-            <div className="chat-messages" role="log" aria-label="Christmas letters">
+            <div className="chat-messages" role="log" aria-label="Christmas letters" tabIndex={0}>
               {messages?.length ? messages.map(letter => <div key={letter.id} className={`message-bubble ${letter.mine ? "mine" : ""}`}>
                 <span className="visually-hidden">{letter.mine ? "You: " : "Anonymous: "}</span>{letter.content}
                 <time dateTime={letter.createdAt}>{letterTime.format(new Date(letter.createdAt))}</time>
