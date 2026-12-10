@@ -44,6 +44,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
   const [musicPlaying, setMusicPlaying] = useState(false);
   const [audioError, setAudioError] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const musicRequested = useRef(false);
   const [snowReady, setSnowReady] = useState(false);
   const [progress, setProgress] = useState<Progress>({ registered: 0, target: event.target });
   const [progressStatus, setProgressStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -238,24 +239,37 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
     });
   }
 
-  async function toggleMusic() {
+  function handleMusicError() {
+    musicRequested.current = false;
+    setMusicPlaying(false);
+    setAudioError(true);
+  }
+
+  async function playMusic(audio: HTMLAudioElement) {
+    try {
+      await audio.play();
+    } catch (error) {
+      if (musicRequested.current && !(error instanceof DOMException && error.name === "AbortError")) {
+        handleMusicError();
+      }
+    }
+  }
+
+  function toggleMusic() {
     const audio = audioRef.current;
     if (!audio) return;
 
-    if (!audio.paused) {
+    if (musicRequested.current) {
+      musicRequested.current = false;
+      setMusicPlaying(false);
       audio.pause();
       return;
     }
 
     setAudioError(false);
     if (audio.error) audio.load();
-    try {
-      await audio.play();
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === "AbortError")) {
-        setAudioError(true);
-      }
-    }
+    musicRequested.current = true;
+    void playMusic(audio);
   }
 
   return (
@@ -290,13 +304,20 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
             ref={audioRef}
             src="/audio/hk15-christmas.mp3"
             preload="none"
-            loop
-            onPlay={() => setMusicPlaying(true)}
-            onPause={() => setMusicPlaying(false)}
-            onError={() => {
-              setMusicPlaying(false);
-              setAudioError(true);
+            onPlaying={() => setMusicPlaying(musicRequested.current)}
+            onPause={({ currentTarget }) => {
+              if (!currentTarget.ended && currentTarget.paused) {
+                musicRequested.current = false;
+                setMusicPlaying(false);
+              }
             }}
+            onEnded={({ currentTarget }) => {
+              if (musicRequested.current) {
+                currentTarget.currentTime = 0;
+                void playMusic(currentTarget);
+              }
+            }}
+            onError={handleMusicError}
           />
           {user && <button className="icon-control signout" onClick={signOut} title="Sign out" aria-label="Sign out"><LogOut size={17}/></button>}
         </div>
