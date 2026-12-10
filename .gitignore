@@ -1,10 +1,11 @@
-.DS_Store
-.env
-.env.*
-!.env.example
-node_modules/
-dist/
-*.tsbuildinfo
+node_modules
+.next
+.env*
+.vercel
 
+!.env.example
+dist/
+.DS_Store
+*.tsbuildinfo
 /supabase/.temp/
 /supabase/.branches/

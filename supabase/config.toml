@@ -1,5 +1,1 @@
-project_id = "thy-secret-santa"
-
-[auth]
-site_url = "http://127.0.0.1:5173"
-additional_redirect_urls = ["http://localhost:5173/"]
+project_id = "hk15-secret-santa"
