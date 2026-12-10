@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { Snowflake, Music2, Gift, CalendarDays, MapPin, Users, Mail, Heart, Clock3, ArrowRight, Send, Lock, Sparkles, LogOut, ChevronLeft, Pause, Play, Volume2 } from "lucide-react";
+import { Snowflake, Music2, Gift, CalendarDays, MapPin, Users, Mail, Heart, Clock3, Plus, ArrowRight, Send, Lock, Sparkles, LogOut, ChevronLeft, Volume2 } from "lucide-react";
 
 type Props = {
   user: { id: string; email: string } | null;
@@ -11,6 +11,12 @@ type Props = {
   event: { date: string; location: string; budget: string; description: string; target: number; deadline: string; chatClose: string };
 };
 type View = "home" | "login" | "register" | "success" | "space" | "baby" | "santa";
+type GiftDetails = { recipientName: string; wishlist: string[]; note: string | null; babyChatId: string; santaChatId: string };
+type Letter = { id: string; content: string; mine: boolean; createdAt: string };
+const letterTime = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh",
+});
+
 type Progress = { registered: number; target: number; deadline?: string | null; matched?: boolean };
 
 export default function Main({ user, profile, matched, event, supabaseConfigured }: Props) {
@@ -18,10 +24,14 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
   const [savedProfile, setSavedProfile] = useState(profile);
   const [view, setView] = useState<View>(user && !profile ? "register" : "home");
   const [name, setName] = useState(profile?.display_name || "");
-  const [wishlist, setWishlist] = useState((profile?.wishlist || []).join("\n"));
+  const [wishlist, setWishlist] = useState(() =>
+    Array.from({ length: Math.max(3, profile?.wishlist.length ?? 0) }, (_, i) => profile?.wishlist[i] ?? ""),
+  );
   const [note, setNote] = useState(profile?.message_to_santa || "");
-  const [gift, setGift] = useState<any>(null);
-  const [messages, setMessages] = useState<any[]>([]);
+  const [gift, setGift] = useState<GiftDetails | null>(null);
+  const [giftRevealed, setGiftRevealed] = useState(false);
+  const [lettersByChat, setLettersByChat] = useState<Record<string, Letter[]>>({});
+  const [chatError, setChatError] = useState<{ id: string; message: string } | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,7 +42,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
   const [audioStatus, setAudioStatus] = useState("");
   const [snowReady, setSnowReady] = useState(false);
   const [progress, setProgress] = useState<Progress>({ registered: 0, target: event.target });
-  const [progressLoading, setProgressLoading] = useState(false);
+  const [progressStatus, setProgressStatus] = useState<"loading" | "ready" | "error">("loading");
   const deadlinePassed = Date.now() >= new Date(progress.deadline ?? event.deadline).getTime();
   const eventMatched = matched || progress.matched === true;
   const matchingUnlocked = eventMatched || progress.registered >= progress.target || deadlinePassed;
@@ -50,18 +60,19 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
     async function refreshProgress() {
       try {
         const response = await fetch("/api/registration-progress", { cache: "no-store" });
-        if (!response.ok) return;
+        if (!response.ok) throw new Error("Progress unavailable");
         const data = await response.json();
-        if (active) setProgress(data);
-      } finally {
-        if (active) setProgressLoading(false);
+        if (active) {
+          setProgress(data);
+          setProgressStatus("ready");
+        }
+      } catch {
+        if (active) setProgressStatus("error");
       }
     }
 
-    setProgressLoading(true);
-    const refresh = () => { void refreshProgress().catch(() => {}); };
-    refresh();
-    const timer = window.setInterval(refresh, 20_000);
+    void refreshProgress();
+    const timer = window.setInterval(refreshProgress, 20_000);
     return () => {
       active = false;
       window.clearInterval(timer);
@@ -95,7 +106,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
     }
     setError("");
     setView(next);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0 });
   }
 
   async function signIn() {
@@ -117,11 +128,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
   async function submitRegistration(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    const wishes = wishlist.split("\n").map(x => x.trim()).filter(Boolean);
-    if (wishes.length > 5) {
-      setError("Wishlist can contain up to five wishes, one per line.");
-      return;
-    }
+    const wishes = wishlist.map(wish => wish.trim()).filter(Boolean);
     setBusy(true);
     try {
       const res = await fetch("/api/register", {
@@ -133,45 +140,59 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
       if (!res.ok) throw new Error(data.error || "Could not save your registration.");
       setSavedProfile({ display_name: name.trim(), wishlist: wishes, message_to_santa: note.trim() || null });
       setView("success");
-    } catch (e: any) {
-      setError(e.message || "Something went wrong. Please try again.");
+      window.scrollTo({ top: 0 });
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Something went wrong. Please try again.");
     } finally {
       setBusy(false);
     }
   }
 
-  async function loadChat(which: "baby" | "santa") {
+  async function loadChat(id: string) {
+    try {
+      const response = await fetch(`/api/chat/${id}`, { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to load messages.");
+      setLettersByChat(previous => ({ ...previous, [id]: data.messages ?? [] }));
+    } catch (error) {
+      setChatError({ id, message: error instanceof Error ? error.message : "Unable to load messages." });
+    }
+  }
+
+  function openChat(which: "baby" | "santa") {
     const id = which === "baby" ? gift?.babyChatId : gift?.santaChatId;
     if (!id) return;
-    const res = await fetch(`/api/chat/${id}`);
-    const data = await res.json();
-    if (res.ok) setMessages(data.messages || []);
-    else setError(data.error || "Unable to load messages.");
-  }
-
-  async function openChat(which: "baby" | "santa") {
-    setMessages([]);
-    setView(which);
-    await loadChat(which);
-  }
-
-  async function sendMessage(e: React.FormEvent) {
-    e.preventDefault();
-    const id = view === "baby" ? gift?.babyChatId : gift?.santaChatId;
-    if (!id || !draft.trim()) return;
-    setError("");
-    const res = await fetch(`/api/chat/${id}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: draft.trim() })
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Message could not be sent.");
-      return;
-    }
     setDraft("");
-    await loadChat(view as "baby" | "santa");
+    setChatError(null);
+    navigate(which);
+    void loadChat(id);
+  }
+
+  const activeChat = view === "baby" ? gift?.babyChatId : gift?.santaChatId;
+  const messages = activeChat ? lettersByChat[activeChat] : undefined;
+
+  async function sendMessage(event: React.FormEvent) {
+    event.preventDefault();
+    if (!activeChat || !draft.trim() || busy || chatClosed) return;
+    setBusy(true);
+    setChatError(null);
+    try {
+      const response = await fetch(`/api/chat/${activeChat}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: draft.trim() }),
+      });
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || "Message could not be sent.");
+      }
+      setDraft("");
+      await loadChat(activeChat);
+    } catch (error) {
+      setChatError({ id: activeChat, message: error instanceof Error ? error.message : "Message could not be sent." });
+    } finally {
+      setBusy(false);
+    }
   }
 
   function toggleSnow() {
@@ -183,7 +204,6 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
 
   function chooseMusic(file?: File) {
     if (!file) return;
-    if (audioUrl) URL.revokeObjectURL(audioUrl);
     const url = URL.createObjectURL(file);
     setAudioUrl(url);
     setMusicName(file.name);
@@ -196,6 +216,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
     if (!audioUrl || !audioRef.current) return;
     audioRef.current.src = audioUrl;
     audioRef.current.loop = true;
+    return () => URL.revokeObjectURL(audioUrl);
   }, [audioUrl]);
 
   async function toggleMusic() {
@@ -222,7 +243,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
 
   return (
     <div className={`site ${snowReady && snowOn ? "" : "snow-disabled"}`}>
-      {snowReady && snowOn && <div className="snow-layer" aria-hidden="true">{Array.from({ length: 115 }, (_, i) => <i key={i} className={`flake ${i % 5 === 0 ? "flake-large" : ""}`} style={{ left: `${(i * 37.71) % 100}%`, animationDelay: `${-((i * 1.73) % 22)}s`, animationDuration: `${7 + ((i * 2.17) % 14)}s`, opacity: 0.35 + ((i * 0.13) % 0.6), ["--flake-size" as any]: `${2 + ((i * 0.37) % (i % 5 === 0 ? 5 : 3))}px` }} />)}</div>}
+      {snowReady && snowOn && <div className="snow-layer" aria-hidden="true">{Array.from({ length: 36 }, (_, i) => <i key={i} className={`flake ${i % 5 === 0 ? "flake-large" : ""}`} style={{ left: `${(i * 37.71) % 100}%`, animationDelay: `${-((i * 1.73) % 22)}s`, animationDuration: `${7 + ((i * 2.17) % 14)}s`, opacity: 0.35 + ((i * 0.13) % 0.6), ["--flake-size"]: `${2 + ((i * 0.37) % (i % 5 === 0 ? 5 : 3))}px` } as React.CSSProperties} />)}</div>}
       <header className="topbar">
         <button className="brand" onClick={() => navigate("home")} aria-label="Go to Home">
           <span className="brand-seal"><Gift size={21} /></span>
@@ -237,9 +258,9 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
           </>}
         </nav>
         <div className="site-controls">
-          <button className={`icon-control ${snowOn ? "control-active" : ""}`} onClick={toggleSnow} aria-label={snowOn ? "Turn snowfall off" : "Turn snowfall on"} title={snowOn ? "Turn snowfall off" : "Turn snowfall on"}><Snowflake size={20}/></button>
-          <button className={`icon-control ${musicPlaying ? "control-active" : ""}`} onClick={toggleMusic} aria-label={musicPlaying ? "Pause music" : "Add or play music"} title={musicPlaying ? "Pause music" : "Add or play music"}><Music2 size={20}/></button>
-          <input id="music-file-input" className="visually-hidden" type="file" accept="audio/*" onChange={e => chooseMusic(e.target.files?.[0])}/>
+          <button className={`icon-control ${snowOn ? "control-active" : ""}`} onClick={toggleSnow} aria-label={snowOn ? "Turn snowfall off" : "Turn snowfall on"} aria-pressed={snowOn} title={snowOn ? "Turn snowfall off" : "Turn snowfall on"}><Snowflake size={20}/></button>
+          <button className={`icon-control ${musicPlaying ? "control-active" : ""}`} onClick={toggleMusic} aria-label={musicPlaying ? "Pause music" : "Add or play music"} aria-pressed={musicPlaying} title={musicPlaying ? "Pause music" : "Add or play music"}><Music2 size={20}/></button>
+          <input id="music-file-input" hidden type="file" accept="audio/*" onChange={e => chooseMusic(e.target.files?.[0])}/>
           <audio ref={audioRef} />
           {user && <button className="icon-control signout" onClick={signOut} title="Sign out" aria-label="Sign out"><LogOut size={17}/></button>}
         </div>
@@ -247,13 +268,18 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
 
       {audioStatus && <div className="audio-toast" role="status"><Volume2 size={14}/>{audioStatus}<button onClick={() => setAudioStatus("")} aria-label="Dismiss">×</button></div>}
 
-      <main className="main-content">
+      <main className={`main-content ${view === "home" ? "home-content" : "inner-content"}`}>
         {view === "home" && <section className="home-view">
           <div className="hero">
+            <picture className="hero-photo">
+              <source media="(max-width: 600px)" srcSet="/hk15-invitation-800.webp" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/hk15-invitation-1600.webp" alt="HK15 classmates gathered together at night" fetchPriority="high" />
+            </picture>
             <div className="hero-copy">
               <div className="eyebrow">HK15 · CHRISTMAS REUNION 2026</div>
               <h1>A Little Christmas <em>Magic Is Coming...</em></h1>
-              <h3>From the school days to this little Christmas reunion.</h3>
+              <p className="hero-lead">From the school days to this little Christmas reunion.</p>
               <p>Seven years after we said goodbye to our school days, life has carried us to different cities and different chapters. Yet somehow, when we come together, it still feels a little like those days under the same old tree. This December, 11 of our HK15 friends are making one more memory in Đà Lạt.</p>
               <p>Not all 32 of us can be there this time, but every shared laugh, familiar face, and little surprise carries a piece of the whole class.</p>
               <button className="primary-button" onClick={() => navigate(user ? (savedProfile ? (matchingUnlocked ? "space" : "success") : "register") : "login")}><Gift size={16}/> Join the HK15 Christmas circle <ArrowRight size={16}/></button>
@@ -267,59 +293,128 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
             <div className="fact"><Gift/><label>GIFT BUDGET</label><strong>100,000 VND</strong><small>Small gifts, big feelings.</small></div>
             <div className="fact"><Users/><label>THE CREW</label><strong>11 of 32</strong><small>Not everyone, but all heart.</small></div>
           </div>
-          <div className="steps-heading"><span>✧</span><h2>Seven years later, still our kind of magic.</h2><p>A little catch-up, a little mystery, and one more memory for HK15.</p></div>
+          <div className="steps-heading"><span>✧</span><h2>Same old us, a little Christmas magic.</h2><p>A little catch-up, a little mystery, and one more memory for HK15.</p></div>
           <div className="steps-grid">
-            <article className="step-card"><div><Mail/><i>01</i></div><h3>Get in the circle</h3><p>Leave a wish and join our little Christmas tradition.</p></article>
-            <article className="step-card"><div><Gift/><i>02</i></div><h3>A little mystery</h3><p>Find your match and keep the surprise a secret.</p></article>
-            <article className="step-card"><div><Heart/><i>03</i></div><h3>One more memory</h3><p>Good friends, little gifts, and a night to remember.</p></article>
+            <article className="step-card"><div><Mail/></div><h3>Get in the circle</h3><p>Leave a wish and join our little Christmas tradition.</p></article>
+            <article className="step-card"><div><Gift/></div><h3>A little mystery</h3><p>Find your match and keep the surprise a secret.</p></article>
+            <article className="step-card"><div><Heart/></div><h3>One more memory</h3><p>Good friends, little gifts, and a night to remember.</p></article>
           </div>
         </section>}
 
-        {view === "login" && <section className="screen narrow center-screen">
-          <div className="seal"><Gift/></div><div className="eyebrow">YOUR HK15 CHRISTMAS ACCOUNT</div><h1>Before you join the circle...</h1>
-          <p className="lead">Sign in with your personal Google account first. Once you're signed in, you can leave your wishlist and a little note for your Secret Santa.</p>
-          {!supabaseConfigured && <p className="setup-message">Preview mode: Home and the responsive screens are available. To enable real Google sign-in and registration, configure Supabase in <code>.env.local</code>.</p>}
-          {error && <p className="error-message">{error}</p>}
-          <button className="primary-button full-button" onClick={signIn}>Continue with Google <ArrowRight size={16}/></button>
-          <button className="text-button" onClick={() => navigate("home")}><ChevronLeft size={15}/> Back to Home</button>
+        {view === "login" && <section className="screen center-screen login-screen">
+          <div className="seal"><Gift/></div>
+          <div className="eyebrow">YOUR HK15 CHRISTMAS ACCOUNT</div>
+          <h1>Come join the circle</h1>
+          <p className="lead">One little sign-in, and you’re on your way to a cozy reunion.</p>
+          {!supabaseConfigured && <p className="setup-message">Google sign-in is unavailable in this preview.</p>}
+          {error && <p role="alert" className="error-message">{error}</p>}
+          <button className="primary-button google-button full-button" onClick={signIn}>
+            <svg viewBox="0 0 48 48" width="19" height="19" aria-hidden="true">
+              <path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.7-.4-4H24v7.6h11a9.4 9.4 0 0 1-4.1 6.2v5h6.6c3.9-3.5 6.1-8.7 6.1-14.8Z"/>
+              <path fill="#34A853" d="M24 44c5.5 0 10.2-1.8 13.5-4.7l-6.6-5c-1.8 1.2-4.2 2-6.9 2-5.3 0-9.9-3.6-11.5-8.4H5.7V33A20 20 0 0 0 24 44Z"/>
+              <path fill="#FBBC05" d="M12.5 27.9a12 12 0 0 1 0-7.8v-5H5.7a20 20 0 0 0 0 17.9z"/>
+              <path fill="#EA4335" d="M24 11.7c3 0 5.6 1 7.8 3l5.8-5.7A19.3 19.3 0 0 0 24 4 20 20 0 0 0 5.7 15.1l6.8 5A12 12 0 0 1 24 11.7Z"/>
+            </svg>
+            Continue with Google
+          </button>
+          <button className="text-button" onClick={() => navigate("home")}><ChevronLeft size={15}/> Back to the invitation</button>
         </section>}
 
-        {view === "register" && <section className="screen narrow">
-          <div className="center-screen"><div className="seal"><Mail/></div><div className="eyebrow">A LITTLE NOTE FROM YOU</div><h1>Let's make someone's Christmas a little brighter.</h1><p className="lead">A little wish, a little hello, or a tiny hint to help your Secret Santa make you smile.</p></div>
+        {view === "register" && <section className="screen registration-screen">
+          <div className="center-screen">
+            <div className="seal"><Mail/></div><div className="eyebrow">A LITTLE NOTE FROM YOU</div>
+            <h1>Write your Christmas wish list</h1>
+            <p className="lead">Help your Secret Santa find a little surprise you’ll love.</p>
+          </div>
           {user && <p className="signed-in-note">Signed in as {user.email}</p>}
           <form onSubmit={submitRegistration}>
-            <div className="form-field"><label>What should we call you? <span>Required</span></label><input required maxLength={60} value={name} onChange={e => setName(e.target.value)} placeholder="Your name or nickname..."/></div>
-            <div className="form-field"><label>A few things on your wishlist <span>Optional</span></label><small>Up to 5 little wishes. Dream a little!</small><textarea value={wishlist} onChange={e => setWishlist(e.target.value)} maxLength={500} placeholder={"A little bag of good coffee\nSomething cozy for a winter night"}/></div>
-            <div className="form-field"><label>A little note to my Secret Santa <span>Optional</span></label><small>A favorite color, a tiny hint, or just a hello!</small><textarea value={note} onChange={e => setNote(e.target.value)} maxLength={1000} placeholder="Hey Santa! Here's a little something about me..."/><div className="char-count">{note.length} / 1,000 characters</div></div>
-            {error && <p className="error-message">{error}</p>}
-            <button className="primary-button full-button" disabled={busy}>{busy ? "Saving your little note..." : "Count me in!"} <ArrowRight size={16}/></button>
+            <div className="form-field">
+              <label htmlFor="display-name">Display name <span>Required</span></label>
+              <input id="display-name" required maxLength={60} autoComplete="nickname" value={name} onChange={e => setName(e.target.value)} placeholder="Your name or nickname"/>
+            </div>
+            <fieldset className="form-field wishlist-field">
+              <legend>My little wishes <span>Optional</span></legend>
+              <p id="wishlist-help">Add up to five wishes for your Secret Santa.</p>
+              <div className="wish-fields">
+                {wishlist.map((wish, index) => <div className="wish-row" key={index}>
+                  <label htmlFor={`wish-${index}`}><span aria-hidden="true">{index + 1}</span><span className="visually-hidden">Wish {index + 1}</span></label>
+                  <input id={`wish-${index}`} aria-describedby="wishlist-help" value={wish} onChange={e => {
+                    const value = e.target.value;
+                    setWishlist(previous => previous.map((entry, position) => index === position ? value : entry));
+                  }} placeholder={`A cozy wish #${index + 1}`}/>
+                </div>)}
+                {wishlist.length < 5 && <button className="add-wish" type="button" onClick={() => setWishlist(previous => [...previous, ""])}><Plus size={15}/> Add another wish</button>}
+              </div>
+            </fieldset>
+            <div className="form-field">
+              <label htmlFor="santa-note">A little note to your Secret Santa <span>Optional</span></label>
+              <textarea id="santa-note" value={note} onChange={e => setNote(e.target.value)} maxLength={1000} placeholder="Dear Santa…"/>
+              <div className="char-count">{note.length} / 1,000 characters</div>
+            </div>
+            {error && <p role="alert" className="error-message">{error}</p>}
+            <button className="primary-button full-button" disabled={busy}>{busy ? "Saving your little note…" : "Join the circle"} <ArrowRight size={16}/></button>
           </form>
-          <p className="form-footnote">One little note, one little surprise, one more HK15 memory.</p>
         </section>}
 
-        {view === "success" && <section className="screen narrow center-screen">
-          <div className="seal"><Sparkles/></div><div className="eyebrow">A LITTLE CHRISTMAS PROMISE</div><h1>You're on the list!</h1>
-          <p className="lead">Your little note has found its way to us. The magic will begin when the circle is ready.</p>
-          <div className="success-box"><b>{progress.registered} of {progress.target} friends · One little circle</b><div className="progress-track"><span style={{width: `${Math.min(100, progress.registered / Math.max(1, progress.target) * 100)}%`}} /></div><p>{matchingUnlocked ? "The circle is ready. Your Christmas space is now open!" : "When all 11 friends have joined, or registration closes on December 12, your Christmas space will open."}</p></div>
-          {matchingUnlocked ? <button className="primary-button full-button" onClick={() => navigate("space")}>Continue to Merry Christmas <ArrowRight size={16}/></button> : <p className="small-note">{progressLoading ? "Checking the circle..." : "Your My Space will open when the circle is ready."}</p>}
-        </section>}
-
-        {view === "space" && matchingUnlocked && <section className="screen narrow center-screen">
-          <div className="seal"><Gift/></div><div className="eyebrow">YOUR HK15 CHRISTMAS SPACE</div><h1>Merry Christmas, {savedProfile?.display_name || "friend"}!</h1><p className="lead">A little Christmas secret, just for you.</p>
-          <div className="success-box match-box"><Gift size={42}/><h2>{eventMatched && gift?.recipientName ? "Your little surprise is ready!" : "Your match is wrapped and waiting."}</h2><p>{eventMatched && gift?.recipientName ? "Your assignment is ready. Keep it a secret until Christmas night!" : "The circle is not complete yet. Your surprise will appear once matching begins."}</p>{eventMatched && gift?.recipientName && <><div className="recipient-name">{gift.recipientName}</div><p className="wishlist-label">Their wishlist</p>{gift.wishlist?.length ? <ul className="wish-list">{gift.wishlist.map((w: string, i: number) => <li key={i}>{w}</li>)}</ul> : <p>No wishlist shared.</p>}</>}
+        {view === "success" && <section className="screen center-screen progress-screen">
+          <div className="seal"><Sparkles/></div><div className="eyebrow">A LITTLE CHRISTMAS PROMISE</div>
+          <h1>You’re on the list!</h1>
+          <p className="lead">We’ve saved your wishes. The circle is getting closer.</p>
+          <div className="progress-card">
+            <div className="progress-label"><b>The Christmas circle</b><span>{progressStatus === "ready" ? `${progress.registered}/${progress.target} registered` : progressStatus === "loading" ? "Checking…" : "Count unavailable"}</span></div>
+            {progressStatus === "ready" && <progress aria-label="Registrations" value={progress.registered} max={progress.target}/>}
           </div>
-          <p className="budget-line"><Gift size={15}/> Gift budget: <b>100,000 VND</b></p>
-          {eventMatched && gift && <div className="space-actions"><button className="primary-button" onClick={() => openChat("baby")}>My Great Baby</button><button className="primary-button secondary-button" onClick={() => openChat("santa")}>My Secret Santa</button></div>}
-          {!eventMatched && <p className="small-note">Come back when the circle is ready. Your private space will show your assignment here.</p>}
+          {matchingUnlocked ? <button className="primary-button full-button" onClick={() => navigate("space")}>Continue to My Space <ArrowRight size={16}/></button> : <p className="small-note">My Space opens when the circle is full or registration closes on December 12.</p>}
         </section>}
 
-        {(view === "baby" || view === "santa") && <section className="screen narrow chat-screen">
-          <div className="center-screen"><div className="seal"><Mail/></div><div className="eyebrow">THE ANONYMOUS POSTBOX</div><h1>{view === "baby" ? "My Great Baby" : "My Secret Santa"}</h1><p className="lead">{view === "baby" ? "A little note to the person you're gifting to." : "A little note from the person who's gifting to you."}</p></div>
-          <div className="chat-deadline"><Clock3 size={16}/> Chat closes at the end of December 19, 2026 (Đà Lạt time).</div>
-          <div className="chat-panel"><div className="chat-messages">{messages.length ? messages.map((m, i) => <div key={m.id || i} className={`message-bubble ${m.mine ? "mine" : ""}`}>{m.content}</div>) : <div className="empty-chat"><Mail size={30}/><h3>No letters yet</h3><p>Break the ice with a little hello or a friendly gift question.</p></div>}</div>
-            {chatClosed ? <div className="chat-closed"><Lock size={15}/> This chat is now read-only. Your message history is still here.</div> : <form className="message-composer" onSubmit={sendMessage}><input value={draft} onChange={e => setDraft(e.target.value)} maxLength={2000} placeholder="Write a little note..." aria-label="Write an anonymous message"/><button disabled={!draft.trim()} aria-label="Send message"><Send size={18}/></button></form>}
+        {view === "space" && matchingUnlocked && <section className="screen center-screen space-screen">
+          <div className="seal"><Gift/></div><div className="eyebrow">YOUR HK15 CHRISTMAS SPACE</div>
+          <h1>Merry Christmas, {savedProfile?.display_name || "friend"}!</h1>
+          <p className="lead">A little surprise from your old friends, wrapped with love.</p>
+          <div className="gift-card">
+            {eventMatched && gift && giftRevealed ? <>
+              <div className="eyebrow">YOUR GIFT IS FOR</div>
+              <h2 className="recipient-name">{gift.recipientName}</h2>
+              <div className="gift-divider" aria-hidden="true">✧</div>
+              <div className="gift-details">
+                <h3>Their little wishlist</h3>
+                {gift.wishlist?.length ? <ul>{gift.wishlist.map((wish, index) => <li key={index}>{wish}</li>)}</ul> : <p>They haven’t shared a wishlist. A little surprise is welcome.</p>}
+                {gift.note && <><h3>A note for you</h3><p>{gift.note}</p></>}
+              </div>
+            </> : <>
+              <Gift className="wrapped-gift" size={48} aria-hidden="true"/>
+              <h2>{eventMatched && gift ? "Your Christmas surprise is ready!" : "Your match is wrapped and waiting."}</h2>
+              <p>{eventMatched && gift ? "Open your Secret Santa card to see who you’ll surprise." : "Your surprise will appear here once the draw is complete."}</p>
+              {eventMatched && gift && <button className="primary-button reveal-button" onClick={() => setGiftRevealed(true)}>Reveal my Secret Santa card <ArrowRight size={16}/></button>}
+            </>}
           </div>
-          {error && <p className="error-message">{error}</p>}
+          <p className="budget-line"><Gift size={15}/> Keep gifts at or under <b>{event.budget}</b></p>
+          {eventMatched && gift && <button className="primary-button full-button" onClick={() => openChat("baby")}><Mail size={16}/> Open my Christmas letters <ArrowRight size={16}/></button>}
+        </section>}
+
+        {(view === "baby" || view === "santa") && <section className="screen chat-screen">
+          <div className="center-screen">
+            <div className="seal"><Mail/></div><div className="eyebrow">THE ANONYMOUS POSTBOX</div>
+            <h1>{view === "baby" ? "My Great Baby" : "My Secret Santa"}</h1>
+            <p className="lead">{view === "baby" ? "A little note to the person you’re gifting to." : "A little note from the person who’s gifting to you."}</p>
+          </div>
+          <div className="chat-panel">
+            <div className="chat-deadline"><Clock3 size={16}/> Chat closes at the end of December 19, 2026 (Đà Lạt time).</div>
+            <div className="chat-messages" role="log" aria-label="Christmas letters">
+              {messages?.length ? messages.map(letter => <div key={letter.id} className={`message-bubble ${letter.mine ? "mine" : ""}`}>
+                <span className="visually-hidden">{letter.mine ? "You: " : "Anonymous: "}</span>{letter.content}
+                <time dateTime={letter.createdAt}>{letterTime.format(new Date(letter.createdAt))}</time>
+              </div>) : <div className="empty-chat">
+                <Mail size={24}/><h3>{messages ? "No letters yet" : chatError?.id === activeChat ? "Letters unavailable" : "Loading letters…"}</h3>
+                {messages && <p>Send the first note with a little Christmas cheer.</p>}
+              </div>}
+            </div>
+          </div>
+          {chatClosed ? <div className="chat-closed"><Lock size={15}/> This chat is read-only. You can still read your letters.</div> : <form className="message-composer" onSubmit={sendMessage}>
+            <input value={draft} onChange={e => setDraft(e.target.value)} maxLength={2000} placeholder="Write a little note…" aria-label="Write an anonymous message"/>
+            <button disabled={busy || !draft.trim()} aria-label="Send message"><Send size={18}/></button>
+          </form>}
+          {chatError && chatError.id === activeChat && <p className="error-message" role="alert">{chatError.message}</p>}
           <p className="privacy-note"><Lock size={14}/> Messages are anonymous. Please avoid sharing personal details.</p>
           <button className="text-button centered-button" onClick={() => navigate("space")}><ChevronLeft size={15}/> Back to My Space</button>
         </section>}
