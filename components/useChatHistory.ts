@@ -5,7 +5,7 @@ import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 
 type Letter = { id: string; content: string; mine: boolean; createdAt: string };
 type History = { id: string; messages?: Letter[]; error?: string };
-type ChatSession = { id: string; refresh: () => Promise<void> };
+type ChatSession = { id: string; addSentMessage: (message: Letter) => void };
 
 const reconnectInterval = 5_000;
 
@@ -15,12 +15,14 @@ export function useChatHistory(id: string | undefined, supabase: SupabaseClient 
   const channelRemoval = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || !supabase) return;
 
     const chatId = id;
+    const client = supabase;
     const controller = new AbortController();
     let fetching = false;
     let refreshPending = false;
+    let sentVersion = 0;
     let channel: RealtimeChannel | undefined;
     let polling: number | undefined;
     let retry: number | undefined;
@@ -33,14 +35,14 @@ export function useChatHistory(id: string | undefined, supabase: SupabaseClient 
       }
 
       fetching = true;
+      const version = sentVersion;
       try {
-        const response = await fetch(`/api/chat/${chatId}`, {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Unable to load messages.");
-        if (!controller.signal.aborted) setHistory({ id: chatId, messages: data.messages ?? [] });
+        const { data, error } = await client
+          .rpc("chat_history", { p_chat: chatId })
+          .abortSignal(controller.signal);
+        if (controller.signal.aborted || version !== sentVersion) return;
+        if (error) throw new Error(error.message || "Unable to load messages.");
+        setHistory({ id: chatId, messages: data ?? [] });
       } catch (error) {
         if (!controller.signal.aborted) {
           const message = error instanceof Error ? error.message : "Unable to load messages.";
@@ -59,16 +61,29 @@ export function useChatHistory(id: string | undefined, supabase: SupabaseClient 
       }
     }
 
+    function addSentMessage(message: Letter) {
+      if (controller.signal.aborted) return;
+      // A read that started before the receipt may not contain this message yet.
+      sentVersion++;
+      if (fetching) refreshPending = true;
+      setHistory(previous => {
+        const existing = previous?.id === chatId ? previous.messages ?? [] : [];
+        if (existing.some(letter => letter.id === message.id)) return previous;
+        const messages = [...existing, message].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+        return { id: chatId, messages };
+      });
+    }
+
     function startPolling() {
       if (polling === undefined) polling = window.setInterval(refresh, reconnectInterval);
     }
 
     function removeChannel() {
-      if (!channel || !supabase) return;
+      if (!channel) return;
       const previous = channel;
       channel = undefined;
       // The SDK reuses channels with the same topic until removal finishes.
-      channelRemoval.current = supabase.removeChannel(previous).catch(() => undefined);
+      channelRemoval.current = client.removeChannel(previous).catch(() => undefined);
     }
 
     function retryConnection() {
@@ -82,13 +97,12 @@ export function useChatHistory(id: string | undefined, supabase: SupabaseClient 
     }
 
     async function connect() {
-      if (!supabase) return;
       try {
         await channelRemoval.current;
         if (controller.signal.aborted) return;
-        await supabase.realtime.setAuth();
+        await client.realtime.setAuth();
         if (controller.signal.aborted) return;
-        const next = supabase.channel(`hk15-chat:${chatId}`, { config: { private: true } });
+        const next = client.channel(`hk15-chat:${chatId}`, { config: { private: true } });
         channel = next;
         next.on("broadcast", { event: "message_added" }, () => {
           if (channel === next) void refresh();
@@ -109,7 +123,7 @@ export function useChatHistory(id: string | undefined, supabase: SupabaseClient 
       }
     }
 
-    session.current = { id: chatId, refresh };
+    session.current = { id: chatId, addSentMessage };
     void refresh();
     startPolling();
     void connect();

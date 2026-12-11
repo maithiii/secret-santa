@@ -230,22 +230,18 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
   async function sendMessage(event: React.FormEvent) {
     event.preventDefault();
     const session = chatSession.current;
-    if (!session || session.id !== activeChat || !draft.trim() || busy || chatClosed) return;
+    if (!supabase || !session || session.id !== activeChat || !draft.trim() || busy || chatClosed) return;
     setBusy(true);
     setSendError(null);
     try {
-      const response = await fetch(`/api/chat/${activeChat}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: draft.trim() }),
+      const { data, error } = await supabase.rpc("send_chat_message", {
+        p_chat: activeChat,
+        p_content: draft.trim(),
       });
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.error || "Message could not be sent.");
-      }
+      if (error) throw new Error(error.message || "Message could not be sent.");
       if (chatSession.current === session) {
         setDraft(current => current === draft ? "" : current);
-        await session.refresh();
+        session.addSentMessage(data);
       }
     } catch (error) {
       if (chatSession.current === session) {
