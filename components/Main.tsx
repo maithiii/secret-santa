@@ -325,7 +325,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
           </button>
           <audio
             ref={audioRef}
-            src="/audio/hk15-christmas.mp3"
+            src="/audio/hk15-christmas-buble.mp3"
             preload="none"
             onPlaying={() => setMusicPlaying(musicRequested.current)}
             onPause={({ currentTarget }) => {
