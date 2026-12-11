@@ -494,7 +494,9 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
           <div className="center-screen">
             <div className="seal"><Mail/></div><div className="eyebrow">THE ANONYMOUS POSTBOX</div>
             <h1>{view === "baby" ? "My Great Baby" : "My Secret Santa"}</h1>
-            <p className="lead">{view === "baby" ? "A little note to the person you’re gifting to." : "A little note from the person who’s gifting to you."}</p>
+            <p className="lead">{view === "baby"
+              ? "You’re messaging your giftee as their Secret Santa. They don’t know it’s you, so don’t give it away!"
+              : "This is your Secret Santa. You don’t know who they are, and their name stays hidden."}</p>
           </div>
           <div className="chat-panel">
             <div className="chat-deadline"><Clock3 size={16}/> Chat closes at the end of December 19, 2026 (Đà Lạt time).</div>
