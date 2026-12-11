@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { useChatHistory } from "./useChatHistory";
 import { Snowflake, Music2, Gift, CalendarDays, MapPin, Users, Mail, Heart, Clock3, Plus, ArrowRight, Send, Lock, Sparkles, LogOut, ChevronLeft, Volume2 } from "lucide-react";
 
 type Registration = { display_name: string; wishlist: string[]; message_to_santa: string | null };
@@ -25,7 +26,6 @@ const tabByView: Record<View, NavigationTab> = {
   santa: "santa",
 };
 type GiftDetails = { recipientName: string; wishlist: string[]; note: string | null; babyChatId: string; santaChatId: string };
-type Letter = { id: string; content: string; mine: boolean; createdAt: string };
 const letterTime = new Intl.DateTimeFormat("en-GB", {
   day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh",
 });
@@ -46,8 +46,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
   const [revealedGift, setRevealedGift] = useState<GiftDetails | null>(null);
   const [giftError, setGiftError] = useState(false);
   const [registrationSaved, setRegistrationSaved] = useState(false);
-  const [lettersByChat, setLettersByChat] = useState<Record<string, Letter[]>>({});
-  const [chatError, setChatError] = useState<{ id: string; message: string } | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -56,6 +55,8 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
   const [audioError, setAudioError] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
   const musicRequested = useRef(false);
+  const chatMessagesRef = useRef<HTMLDivElement>(null);
+  const previousChatScroll = useRef<{ id: string; height: number }>(null);
   const [snowReady, setSnowReady] = useState(false);
   const [progress, setProgress] = useState<Progress>({ registered: 0, target: event.target });
   const [progressStatus, setProgressStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -70,6 +71,21 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
 
   const registered = Boolean(user && savedProfile);
   const activeTab = tabByView[view];
+  const activeChat = view === "baby" ? gift?.babyChatId : view === "santa" ? gift?.santaChatId : undefined;
+  const { messages, historyError, session: chatSession } = useChatHistory(activeChat, supabase);
+
+  useLayoutEffect(() => {
+    const list = chatMessagesRef.current;
+    if (!activeChat || !list) {
+      previousChatScroll.current = null;
+      return;
+    }
+
+    const previous = previousChatScroll.current;
+    const nearBottom = previous?.id !== activeChat || previous.height - list.clientHeight - list.scrollTop <= 48;
+    if (nearBottom) list.scrollTop = list.scrollHeight;
+    previousChatScroll.current = { id: activeChat, height: list.scrollHeight };
+  }, [activeChat, messages]);
 
   function navigationState(tab: NavigationTab) {
     const active = activeTab === tab;
@@ -201,34 +217,22 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
     }
   }
 
-  async function loadChat(id: string) {
-    try {
-      const response = await fetch(`/api/chat/${id}`, { cache: "no-store" });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Unable to load messages.");
-      setLettersByChat(previous => ({ ...previous, [id]: data.messages ?? [] }));
-    } catch (error) {
-      setChatError({ id, message: error instanceof Error ? error.message : "Unable to load messages." });
-    }
-  }
-
   function openChat(which: "baby" | "santa") {
     const id = which === "baby" ? gift?.babyChatId : gift?.santaChatId;
     if (!id) return;
-    setDraft("");
-    setChatError(null);
+    if (which !== view) {
+      setDraft("");
+      setSendError(null);
+    }
     navigate(which);
-    void loadChat(id);
   }
-
-  const activeChat = view === "baby" ? gift?.babyChatId : gift?.santaChatId;
-  const messages = activeChat ? lettersByChat[activeChat] : undefined;
 
   async function sendMessage(event: React.FormEvent) {
     event.preventDefault();
-    if (!activeChat || !draft.trim() || busy || chatClosed) return;
+    const session = chatSession.current;
+    if (!session || session.id !== activeChat || !draft.trim() || busy || chatClosed) return;
     setBusy(true);
-    setChatError(null);
+    setSendError(null);
     try {
       const response = await fetch(`/api/chat/${activeChat}`, {
         method: "POST",
@@ -239,10 +243,14 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
         const data = await response.json();
         throw new Error(data.error || "Message could not be sent.");
       }
-      setDraft("");
-      await loadChat(activeChat);
+      if (chatSession.current === session) {
+        setDraft(current => current === draft ? "" : current);
+        await session.refresh();
+      }
     } catch (error) {
-      setChatError({ id: activeChat, message: error instanceof Error ? error.message : "Message could not be sent." });
+      if (chatSession.current === session) {
+        setSendError(error instanceof Error ? error.message : "Message could not be sent.");
+      }
     } finally {
       setBusy(false);
     }
@@ -500,12 +508,12 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
           </div>
           <div className="chat-panel">
             <div className="chat-deadline"><Clock3 size={16}/> Chat closes at the end of December 19, 2026 (Đà Lạt time).</div>
-            <div className="chat-messages" role="log" aria-label="Christmas letters" tabIndex={0}>
+            <div className="chat-messages" role="log" aria-label="Christmas letters" tabIndex={0} ref={chatMessagesRef}>
               {messages?.length ? messages.map(letter => <div key={letter.id} className={`message-bubble ${letter.mine ? "mine" : ""}`}>
                 <span className="visually-hidden">{letter.mine ? "You: " : "Anonymous: "}</span>{letter.content}
                 <time dateTime={letter.createdAt}>{letterTime.format(new Date(letter.createdAt))}</time>
               </div>) : <div className="empty-chat">
-                <Mail size={24}/><h3>{messages ? "No letters yet" : chatError?.id === activeChat ? "Letters unavailable" : "Loading letters…"}</h3>
+                <Mail size={24}/><h3>{messages ? "No letters yet" : historyError ? "Letters unavailable" : "Loading letters…"}</h3>
                 {messages && <p>Send the first note with a little Christmas cheer.</p>}
               </div>}
             </div>
@@ -514,7 +522,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
             <input value={draft} onChange={e => setDraft(e.target.value)} maxLength={2000} placeholder="Write a little note…" aria-label="Write an anonymous message"/>
             <button disabled={busy || !draft.trim()} aria-label="Send message"><Send size={18}/></button>
           </form>}
-          {chatError && chatError.id === activeChat && <p className="error-message" role="alert">{chatError.message}</p>}
+          {(sendError || historyError) && <p className="error-message" role="alert">{sendError || historyError}</p>}
           <p className="privacy-note"><Lock size={14}/> Messages are anonymous. Please avoid sharing personal details.</p>
           <button className="text-button centered-button" onClick={() => navigate("space")}><ChevronLeft size={15}/> Back to My Space</button>
         </section>}
