@@ -12,7 +12,18 @@ type Props = {
   supabaseConfigured: boolean;
   event: { date: string; location: string; budget: string; description: string; target: number; deadline: string; chatClose: string };
 };
-type View = "home" | "login" | "register" | "success" | "space" | "baby" | "santa";
+type View = "home" | "login" | "register" | "success" | "space-waiting" | "space" | "baby" | "santa";
+type NavigationTab = "home" | "registration" | "space" | "baby" | "santa";
+const tabByView: Record<View, NavigationTab> = {
+  home: "home",
+  login: "registration",
+  register: "registration",
+  success: "registration",
+  "space-waiting": "space",
+  space: "space",
+  baby: "baby",
+  santa: "santa",
+};
 type GiftDetails = { recipientName: string; wishlist: string[]; note: string | null; babyChatId: string; santaChatId: string };
 type Letter = { id: string; content: string; mine: boolean; createdAt: string };
 const letterTime = new Intl.DateTimeFormat("en-GB", {
@@ -58,6 +69,15 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
   }, []);
 
   const registered = Boolean(user && savedProfile);
+  const activeTab = tabByView[view];
+
+  function navigationState(tab: NavigationTab) {
+    const active = activeTab === tab;
+    return {
+      className: active ? "nav-active" : undefined,
+      "aria-current": active ? "page" as const : undefined,
+    };
+  }
 
   useEffect(() => {
     if (!registered && view !== "success") return;
@@ -108,13 +128,9 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
 
   const chatClosed = Date.now() > new Date(event.chatClose).getTime();
 
-  function navigate(next: View) {
+  function navigate(next: Exclude<View, "space-waiting">) {
     if (["success", "space", "baby", "santa"].includes(next) && !registered) {
       setView(user ? "register" : "login");
-      return;
-    }
-    if (next === "space" && !matchingUnlocked) {
-      setView("success");
       return;
     }
     if (["baby", "santa"].includes(next) && !eventMatched) {
@@ -128,7 +144,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
       setRevealedGift(null);
       setGiftError(false);
     }
-    setView(next);
+    setView(next === "space" && !matchingUnlocked ? "space-waiting" : next);
     window.scrollTo({ top: 0 });
   }
 
@@ -281,11 +297,14 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
           <span><strong>HK15 Christmas</strong><small>ĐÀ LẠT · 2026</small></span>
         </button>
         <nav className="navigation" aria-label="Main navigation">
-          <button className={view === "home" ? "nav-active" : ""} onClick={() => navigate("home")}>Home</button>
-          <button className={["login", "register", "success"].includes(view) ? "nav-active" : ""} onClick={() => navigate(user ? (registered ? "success" : "register") : "login")}>My Registration</button>
+          <button {...navigationState("home")} onClick={() => navigate("home")}>Home</button>
+          <button {...navigationState("registration")} onClick={() => navigate(user ? (registered ? "success" : "register") : "login")}>My Registration</button>
           {registered && <>
-            <button className={view === "space" || view === "success" ? "nav-active" : ""} onClick={() => navigate(matchingUnlocked ? "space" : "success")}>My Space</button>
-            {eventMatched && gift && <><button className={view === "baby" ? "nav-active" : ""} onClick={() => openChat("baby")}>My Great Baby</button><button className={view === "santa" ? "nav-active" : ""} onClick={() => openChat("santa")}>My Secret Santa</button></>}
+            <button {...navigationState("space")} onClick={() => navigate("space")}>My Space</button>
+            {eventMatched && gift && <>
+              <button {...navigationState("baby")} onClick={() => openChat("baby")}>My Great Baby</button>
+              <button {...navigationState("santa")} onClick={() => openChat("santa")}>My Secret Santa</button>
+            </>}
           </>}
         </nav>
         <div className="site-controls">
@@ -422,7 +441,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
           </form>
         </section>}
 
-        {view === "success" && savedProfile && <section className="screen center-screen progress-screen">
+        {(view === "success" || view === "space-waiting") && savedProfile && <section className="screen center-screen progress-screen">
           <div className="seal"><Sparkles/></div><div className="eyebrow">A LITTLE CHRISTMAS PROMISE</div>
           <h1>You’re on the list!</h1>
           <p className="lead" role="status">{registrationSaved ? "Your Christmas wish list has been saved." : "Here’s the Christmas wish list you sent."}</p>

@@ -83,7 +83,8 @@ button:disabled { cursor: not-allowed; opacity: .58; }
   font-size: 13px;
   font-weight: 700;
 }
-.navigation button:hover, .navigation .nav-active { background: #d8bc8a20; border-color: #d8bc8a30; color: var(--cream); }
+.navigation button:hover { color: var(--cream); }
+.navigation .nav-active { background: #d8bc8a20; border-color: #d8bc8a30; color: var(--cream); }
 .site-controls { display: flex; align-items: center; gap: 5px; }
 .icon-control {
   display: grid; place-items: center; width: 44px; height: 44px;
