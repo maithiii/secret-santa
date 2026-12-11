@@ -50,7 +50,7 @@ Connect Vercel to `maithiii/secret-santa` and set the four variables from `.env.
 
 In Google Cloud, use an OAuth Web Client and the callback shown by the Supabase Google provider. In Supabase Auth, set the Vercel production URL as the Site URL and allow the exact Vercel URL ending in `/auth/callback`.
 
-Registration closes at 23:59:59 on 12 December 2026 in Vietnam (UTC+7). The Vercel production cron is scheduled for 17:00 UTC on 12 December, immediately after the cutoff. Matching also runs when the event reaches 11 registrations. Verify the cron and login before switching off GitHub Pages.
+Registration closes at 23:59:59 on 12 December 2026 in Vietnam (UTC+7). The Vercel production cron is scheduled for 17:00 UTC on 12 December, immediately after the cutoff. Matching also runs when the event reaches 12 registrations. Verify the cron and login before switching off GitHub Pages.
 
 ## Validation status
 Run `npm ci` and `npm run build` for the production check. Validate Google sign-in, registration and two-account chat in a separate test environment before cutover.

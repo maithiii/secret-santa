@@ -363,7 +363,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
               <div className="eyebrow">HK15 · CHRISTMAS REUNION 2026</div>
               <h1>A Little Christmas <em>Magic Is Coming...</em></h1>
               <p className="hero-lead">From the school days to this little Christmas reunion.</p>
-              <p>Seven years after we said goodbye to our school days, life has carried us to different cities and different chapters. Yet somehow, when we come together, it still feels a little like those days under the same old tree. This December, 11 of our HK15 friends are making one more memory in Đà Lạt.</p>
+              <p>Seven years after we said goodbye to our school days, life has carried us to different cities and different chapters. Yet somehow, when we come together, it still feels a little like those days under the same old tree. This December, {event.target} of our HK15 friends are making one more memory in Đà Lạt.</p>
               <p>Not all 32 of us can be there this time, but every shared laugh, familiar face, and little surprise carries a piece of the whole class.</p>
               <button className="primary-button" onClick={() => navigate(user ? (savedProfile ? (matchingUnlocked ? "space" : "success") : "register") : "login")}><Gift size={16}/> Join the HK15 Christmas circle <ArrowRight size={16}/></button>
               <p className="deadline"><Clock3 size={14}/> A little surprise is waiting. Register by <b>December 12, 2026.</b></p>
@@ -374,7 +374,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
             <div className="fact"><CalendarDays/><label>WHEN</label><strong>December 19, 2026</strong><small>Saturday evening</small></div>
             <div className="fact"><MapPin/><label>WHERE</label><strong>Nhà Rum Rôn</strong><small>15A/2 Lê Hồng Phong, Phường 4, Đà Lạt, Lâm Đồng</small></div>
             <div className="fact"><Gift/><label>GIFT BUDGET</label><strong>100,000 VND</strong><small>Small gifts, big feelings.</small></div>
-            <div className="fact"><Users/><label>THE CREW</label><strong>11 of 32</strong><small>Not everyone, but all heart.</small></div>
+            <div className="fact"><Users/><label>THE CREW</label><strong>{event.target} of 32</strong><small>Not everyone, but all heart.</small></div>
           </div>
           <div className="steps-heading"><span>✧</span><h2>Same old us, a little Christmas magic.</h2><p>A little catch-up, a little mystery, and one more memory for HK15.</p></div>
           <div className="steps-grid">
