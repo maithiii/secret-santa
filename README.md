@@ -41,7 +41,7 @@ You can view the Home page and responsive layout without Supabase credentials. G
 - My Great Baby is the outgoing assignment chat; My Secret Santa is the incoming assignment chat.
 - Assignment details and chat history are retrieved through authenticated server API/RPC calls.
 - Chat is read-only after the event close time in the UI; server-side database rules must also be verified before production.
-- Snow preference is stored in localStorage. The music button plays or pauses the bundled Michael Bublé recording of “It's Beginning To Look A Lot Like Christmas.” Music starts off when the page loads.
+- Snow preference is stored in localStorage. The bundled Michael Bublé recording of “It's Beginning To Look A Lot Like Christmas” loops automatically on page load. If the browser blocks autoplay, playback starts on the first click, tap, or eligible keypress. The music button pauses or resumes playback until the next reload.
 - `demo/index.html` and `public/demo.html` are standalone prototype references only. The integrated Next.js application is the root route `/`.
 
 ## Vercel deployment

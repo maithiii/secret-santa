@@ -54,6 +54,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
   const [musicPlaying, setMusicPlaying] = useState(false);
   const [audioError, setAudioError] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const musicButtonRef = useRef<HTMLButtonElement>(null);
   const musicRequested = useRef(false);
   const chatMessagesRef = useRef<HTMLDivElement>(null);
   const previousChatScroll = useRef<{ id: string; height: number }>(null);
@@ -265,15 +266,44 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
     setAudioError(true);
   }
 
-  async function playMusic(audio: HTMLAudioElement) {
+  async function playMusic(audio: HTMLAudioElement, onBlocked?: () => void) {
     try {
       await audio.play();
     } catch (error) {
+      if (onBlocked && error instanceof DOMException && error.name === "NotAllowedError") {
+        onBlocked();
+        return;
+      }
       if (musicRequested.current && !(error instanceof DOMException && error.name === "AbortError")) {
         handleMusicError();
       }
     }
   }
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    function retry(event: MouseEvent | KeyboardEvent) {
+      if (event instanceof KeyboardEvent && (event.repeat || event.key === "Escape" || event.metaKey || event.ctrlKey || event.altKey)) return;
+      controller.abort();
+      // The music button handles its own click, including keyboard activation.
+      if (musicButtonRef.current?.contains(event.target as Node) || !audio || audio.error) return;
+      musicRequested.current = true;
+      void playMusic(audio);
+    }
+
+    musicRequested.current = true;
+    void playMusic(audio, () => {
+      if (signal.aborted || !musicRequested.current) return;
+      musicRequested.current = false;
+      window.addEventListener("click", retry, { signal });
+      window.addEventListener("keydown", retry, { signal });
+    });
+    return () => controller.abort();
+  }, []);
 
   function toggleMusic() {
     const audio = audioRef.current;
@@ -314,6 +344,7 @@ export default function Main({ user, profile, matched, event, supabaseConfigured
         <div className="site-controls">
           <button className={`icon-control ${snowOn ? "control-active" : ""}`} onClick={toggleSnow} aria-label={snowOn ? "Turn snowfall off" : "Turn snowfall on"} aria-pressed={snowOn} title={snowOn ? "Turn snowfall off" : "Turn snowfall on"}><Snowflake size={20}/></button>
           <button
+            ref={musicButtonRef}
             type="button"
             className={`icon-control ${musicPlaying ? "control-active" : ""}`}
             onClick={toggleMusic}
